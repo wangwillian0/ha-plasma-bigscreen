@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Plasma Bigscreen",
-        "description": "Read TV status and control standby and wake through Plasma Bigscreen. Set up the filtered proxy and mount its directory first."
+        "description": "Connect the filtered Bigscreen proxy for TV status and power. Optional MPRIS access adds playback controls and sends media titles to Home Assistant, which may store them in history."
       }
     },
     "error": {

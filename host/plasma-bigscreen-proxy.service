@@ -11,7 +11,13 @@ ExecStart=/usr/bin/xdg-dbus-proxy unix:path=%t/bus %t/plasma-bigscreen/bus --fil
     --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.queryDevicePowerStatus@/InputHandler \
     --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.isActiveSource@/InputHandler \
     --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.sendStandby@/InputHandler \
-    --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.sendImageViewOn@/InputHandler
+    --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.sendImageViewOn@/InputHandler \
+    --call=org.mpris.MediaPlayer2.*=org.freedesktop.DBus.Properties.GetAll@/org/mpris/MediaPlayer2 \
+    --call=org.mpris.MediaPlayer2.*=org.mpris.MediaPlayer2.Player.Play@/org/mpris/MediaPlayer2 \
+    --call=org.mpris.MediaPlayer2.*=org.mpris.MediaPlayer2.Player.Pause@/org/mpris/MediaPlayer2 \
+    --call=org.mpris.MediaPlayer2.*=org.mpris.MediaPlayer2.Player.SetPosition@/org/mpris/MediaPlayer2 \
+    --call=org.mpris.MediaPlayer2.*=org.mpris.MediaPlayer2.Player.Next@/org/mpris/MediaPlayer2 \
+    --call=org.mpris.MediaPlayer2.*=org.mpris.MediaPlayer2.Player.Previous@/org/mpris/MediaPlayer2
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes

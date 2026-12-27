@@ -40,12 +40,17 @@ async def main():
         record = records[0]
         assert device_registry.async_get(hass).async_get(record.device_id)
         state = hass.states.get(record.entity_id)
-        assert state and state.state in ("on", "off", "unknown")
+        assert state and state.state in ("on", "off", "unknown", "playing", "paused")
         assert state.attributes["device_class"] == "tv"
         assert isinstance(state.attributes["active_source"], bool)
         features = MediaPlayerEntityFeature(state.attributes["supported_features"])
         assert MediaPlayerEntityFeature.TURN_ON in features
         assert MediaPlayerEntityFeature.TURN_OFF in features
+        if state.state in ("playing", "paused"):
+            assert state.attributes["active_source"] and state.attributes.get(
+                "app_name"
+            )
+            print("Media session visible", flush=True)
         print("TV registration and status checks passed", flush=True)
         duplicate = await flows.async_init(DOMAIN, context={"source": "user"})
         assert duplicate["type"] == "abort"

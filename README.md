@@ -2,9 +2,15 @@
 
 Monitor, wake and put a TV connected to KDE Plasma Bigscreen into standby. Bigscreen owns HDMI-CEC, so the TV remote can keep working while Home Assistant reads status. No MQTT, second CEC adapter or custom background daemon.
 
-**Experimental.** One local TV, one `media_player` entity. It reports `on` or `off` plus `active_source` (whether Bigscreen considers itself the active source). Transitions and indeterminate replies are `unknown`; a lost connection is `unavailable`. Power state comes from the TV, not from the last command. During wake it can take a polling interval (15 seconds) to settle. No application activity is collected.
+**Experimental.** One local TV, one `media_player` entity. It reports `on` or `off` plus `active_source` (whether Bigscreen considers itself the active source). Transitions and indeterminate replies are `unknown`; a lost connection is `unavailable`. Power state comes from the TV, not from the last command. Allow one polling interval (five seconds) for changes to appear.
 
-Use `media_player.turn_off` for standby or `media_player.turn_on` for wake. The integration targets the TV only and never broadcasts standby, toggles power or explicitly selects an input. Some TVs may switch inputs automatically when woken. A command acknowledgement is not confirmation that a picture is visible.
+## Desktop playback (optional)
+
+When the TV is on and Bigscreen is the active source, the same entity can report `playing` or `paused`, player name, title, artist, duration and position. It offers play, pause, seek, next and previous only when the player advertises them. These are desktop MPRIS sessions, not TV-native apps or a guarantee that a window is in front. A background player or a lingering paused session can appear. The integration prefers one playing session over paused sessions, excludes KDE Connect, and does not guess when multiple players tie. Missing session data does not disable TV power.
+
+**Privacy:** the supplied proxy unit enables media access. Titles and artists may be stored in HA history. The component does not forward artwork paths, media URLs or window titles. For power only, keep the previous proxy policy or omit the `org.mpris.MediaPlayer2.*` rules (end the previous line without a continuation). When upgrading, update and restart the host proxy too; HACS cannot change a desktop service.
+
+Use `media_player.turn_off` for standby or `media_player.turn_on` for wake. Power actions target the TV only. The integration never broadcasts standby, toggles power or explicitly selects an input. Some TVs may switch inputs automatically when woken. A command acknowledgement is not confirmation that a picture is visible.
 
 ## Requirements
 
@@ -14,12 +20,13 @@ Use `media_player.turn_off` for standby or `media_player.turn_on` for wake. The 
 
 ## Local development setup
 
-1. Review `host/plasma-bigscreen-proxy.service`. Anyone with access to the proxy can issue both power methods, including with other CEC addresses: the filter restricts methods, not arguments. If migrating from the status-only prototype, disable and remove the old `plasma-bigscreen-status.service` unit first. Never run both against the same socket. From the checkout, as the desktop user:
+1. Review `host/plasma-bigscreen-proxy.service`. Clients with access to this socket can read MPRIS properties and invoke the permitted transport actions on any matching player, including those ignored by the integration. They can also invoke both power methods with other CEC addresses: the filter restricts methods, not arguments. If migrating from the status-only prototype, disable and remove the old `plasma-bigscreen-status.service` unit first. Never run both against the same socket. From the checkout, as the desktop user:
 
    ```sh
    install -Dm644 host/plasma-bigscreen-proxy.service "$HOME/.config/systemd/user/plasma-bigscreen-proxy.service"
    systemctl --user daemon-reload
-   systemctl --user enable --now plasma-bigscreen-proxy.service
+   systemctl --user enable plasma-bigscreen-proxy.service
+   systemctl --user restart plasma-bigscreen-proxy.service
    test -S "$XDG_RUNTIME_DIR/plasma-bigscreen/bus"
    ```
 

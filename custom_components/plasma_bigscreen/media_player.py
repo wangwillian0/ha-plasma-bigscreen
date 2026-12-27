@@ -1,6 +1,6 @@
 """Represent a single local CEC television."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from subprocess import SubprocessError
 
 from homeassistant.components.media_player import (
@@ -16,9 +16,17 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DOMAIN
-from .client import read, set_power
+from .client import media, read, set_power
 
-SCAN_INTERVAL = timedelta(seconds=15)
+SCAN_INTERVAL = timedelta(seconds=5)
+POWER = MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
+ACTIONS = {
+    "Play": MediaPlayerEntityFeature.PLAY,
+    "Pause": MediaPlayerEntityFeature.PAUSE,
+    "Next": MediaPlayerEntityFeature.NEXT_TRACK,
+    "Previous": MediaPlayerEntityFeature.PREVIOUS_TRACK,
+    "SetPosition": MediaPlayerEntityFeature.SEEK,
+}
 
 
 async def async_setup_entry(
@@ -33,9 +41,8 @@ class BigscreenTV(MediaPlayerEntity):
     """HA runs synchronous update() in its executor, not the event loop."""
 
     _attr_device_class = MediaPlayerDeviceClass.TV
-    _attr_supported_features = (
-        MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
-    )
+    _attr_supported_features = POWER
+    _session: dict | None = None
     _attr_has_entity_name = True
     _attr_name = None
     _attr_unique_id = f"{DOMAIN}_tv"
@@ -55,10 +62,66 @@ class BigscreenTV(MediaPlayerEntity):
         except (OSError, SubprocessError) as err:
             raise HomeAssistantError("Could not confirm the TV power command") from err
 
+    def media_play(self) -> None:
+        self._command("Play")
+
+    def media_pause(self) -> None:
+        self._command("Pause")
+
+    def media_next_track(self) -> None:
+        self._command("Next")
+
+    def media_previous_track(self) -> None:
+        self._command("Previous")
+
+    def media_seek(self, position: float) -> None:
+        self._command("SetPosition", position)
+
+    def _command(self, action: str, position: float | None = None) -> None:
+        session = self._session
+        if not session or action not in session["controls"]:
+            raise HomeAssistantError("No matching player for this action")
+        try:
+            status = read()
+            if status.power != 0 or not status.active:
+                raise HomeAssistantError("Bigscreen is not active")
+            media(
+                {
+                    "command": action,
+                    "position": position,
+                    "owner": session["owner"],
+                    "track": session["track"],
+                }
+            )
+        except (OSError, SubprocessError, ValueError) as err:
+            raise HomeAssistantError(
+                "Player changed or did not accept the action"
+            ) from err
+
+    def _set_session(self, session: dict | None) -> None:
+        values = session or {}
+        if session != self._session:
+            self._attr_media_position_updated_at = (
+                datetime.now(UTC) if values.get("position") is not None else None
+            )
+        self._session = session
+        self._attr_app_name = values.get("name")
+        self._attr_media_title = values.get("title")
+        self._attr_media_artist = values.get("artist")
+        self._attr_media_duration = values.get("duration")
+        self._attr_media_position = values.get("position")
+        features = POWER
+        for action in values.get("controls", []):
+            features |= ACTIONS[action]
+        self._attr_supported_features = features
+        if session:
+            self._attr_state = MediaPlayerState(session["status"])
+
     def update(self) -> None:
         try:
             status = read()
         except (OSError, SubprocessError):
+            self._set_session(None)
             self._attr_available = False
             self._attr_state = None
             self._attr_extra_state_attributes = {}
@@ -69,3 +132,11 @@ class BigscreenTV(MediaPlayerEntity):
             status.power
         )
         self._attr_extra_state_attributes = {"active_source": status.active}
+        session = None
+        if status.power == 0 and status.active:
+            try:
+                session = media()
+            except (OSError, SubprocessError, ValueError):
+                # The TV and power controls must work even without MPRIS.
+                pass
+        self._set_session(session)

@@ -1,8 +1,10 @@
 """Access the Bigscreen input handler through a local, filtered D-Bus socket."""
 
+import json
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 from typing import NamedTuple
 
@@ -19,8 +21,8 @@ class Snapshot(NamedTuple):
     active: bool
 
 
-def _call(method: str, *args: str) -> str:
-    """Run only the fixed client as the desktop user, never change HA's UID."""
+def _run(argv: list[str], data: str = "") -> str:
+    """Run a fixed client as the desktop user, never change HA's UID."""
     info = SOCKET.parent.lstat()
     if (
         not stat.S_ISDIR(info.st_mode)
@@ -33,6 +35,30 @@ def _call(method: str, *args: str) -> str:
     if os.geteuid() == 0:
         identity = {"user": info.st_uid, "group": info.st_gid, "extra_groups": []}
     result = subprocess.run(
+        argv,
+        env={"LC_ALL": "C"},
+        input=data,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        timeout=5,
+        check=True,
+        text=True,
+        **identity,
+    )
+    return result.stdout.strip()
+
+
+def media(command: dict | None = None) -> dict | None:
+    """Use a short-lived typed client for nested MPRIS D-Bus replies."""
+    response = _run(
+        [sys.executable, "-IB", str(Path(__file__).with_name("mpris.py"))],
+        json.dumps(command),
+    )
+    return json.loads(response)
+
+
+def _call(method: str, *args: str) -> str:
+    return _run(
         [
             "/usr/bin/dbus-send",
             f"--bus=unix:path={SOCKET}",
@@ -42,17 +68,8 @@ def _call(method: str, *args: str) -> str:
             "/InputHandler",
             f"{SERVICE}.{method}",
             *args,
-        ],
-        env={"LC_ALL": "C"},
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        timeout=5,
-        check=True,
-        text=True,
-        **identity,
+        ]
     )
-    return result.stdout.strip()
 
 
 def read() -> Snapshot:
