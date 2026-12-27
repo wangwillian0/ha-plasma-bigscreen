@@ -2,7 +2,7 @@
 
 Monitor, wake and put a TV connected to KDE Plasma Bigscreen into standby. Bigscreen owns HDMI-CEC, so the TV remote can keep working while Home Assistant reads status. No MQTT, second CEC adapter or custom background daemon.
 
-**Experimental.** One local TV, one `media_player` entity. It reports `on` or `off` plus `active_source` (whether Bigscreen considers itself the active source). Transitions and indeterminate replies are `unknown`; a lost connection is `unavailable`. Power state comes from the TV, not from the last command. Allow one polling interval (five seconds) for changes to appear.
+**Experimental.** One local TV, one `media_player` entity. It reports `on` or `off` plus `active_source` (whether Bigscreen considers itself the active source). Transitional and indeterminate replies from Bigscreen are `unknown`; a lost connection is `unavailable`. The integration reads power from Bigscreen rather than assuming a command succeeded. Bigscreen can report standby before the TV finishes shutting down. Allow one polling interval (five seconds) for changes to appear.
 
 ## Desktop playback (optional)
 
@@ -18,33 +18,43 @@ Use `media_player.turn_off` for standby or `media_player.turn_on` for wake. Powe
 - Home Assistant Container on **the same machine** with `/usr/bin/dbus-send`. No remote host or Home Assistant OS support is claimed.
 - A desktop user session with systemd and `xdg-dbus-proxy`. The proxy, not the read-only mount, limits which methods can be called. Do not mount the unrestricted desktop bus.
 
-## Local development setup
+## Installation
+
+HACS installs the component, not the host service or the container mount. Complete both steps below before adding the integration. If upgrading from a runtime-directory mount, update the service **and** the bind source, then recreate the HA container. An existing config entry does not need to be removed.
 
 1. Review `host/plasma-bigscreen-proxy.service`. Clients with access to this socket can read MPRIS properties and invoke the permitted transport actions on any matching player, including those ignored by the integration. They can also invoke both power methods with other CEC addresses: the filter restricts methods, not arguments. If migrating from the status-only prototype, disable and remove the old `plasma-bigscreen-status.service` unit first. Never run both against the same socket. From the checkout, as the desktop user:
 
    ```sh
+   export BIGSCREEN_PROXY_DIR="$HOME/.local/state/ha-bigscreen-proxy"
+   install -d -m 0700 "$BIGSCREEN_PROXY_DIR"
    install -Dm644 host/plasma-bigscreen-proxy.service "$HOME/.config/systemd/user/plasma-bigscreen-proxy.service"
    systemctl --user daemon-reload
    systemctl --user enable plasma-bigscreen-proxy.service
    systemctl --user restart plasma-bigscreen-proxy.service
-   test -S "$XDG_RUNTIME_DIR/plasma-bigscreen/bus"
+   test -S "$BIGSCREEN_PROXY_DIR/bus"
    ```
 
-2. Bind the dedicated directory into the container. Set `BIGSCREEN_RUNTIME` to the desktop user's runtime directory in your local Compose environment. Start the proxy first. Do not mount a single socket; the proxy may replace it.
+2. Bind the dedicated directory into the HA container. In the Compose project's local `.env`, set `BIGSCREEN_PROXY_DIR` to the **absolute path** printed by `printf '%s\n' "$BIGSCREEN_PROXY_DIR"` in the desktop shell. Use the same directory as the unit, not a generic state or configuration directory. The directory persists across logouts, so Docker can mount it before the desktop starts. Mount the directory, not `bus`: the proxy replaces the socket when it restarts.
 
    ```yaml
    volumes:
      - type: bind
-       source: ${BIGSCREEN_RUNTIME:?set the desktop runtime directory}/plasma-bigscreen
+       source: ${BIGSCREEN_PROXY_DIR:?set the dedicated proxy directory}
        target: /run/plasma-bigscreen
        read_only: true
        bind:
          create_host_path: false
    ```
 
-   Use a trusted directory owned by the desktop user (mode `0700`). The integration rejects group- or world-writable proxy directories. The client must run with the matching UID. In a root container only the short-lived D-Bus client drops to the directory owner's non-root UID/GID, with no supplementary groups. This requires SETUID and SETGID. Do not make the container privileged. If the session recreates the directory, recreate the container mount. Check permission and user namespace mappings if setup fails.
+   Use a trusted directory owned by the desktop user (mode `0700`). The integration rejects group- or world-writable proxy directories. The client must run with the matching UID. In a root container only the short-lived D-Bus client drops to the directory owner's non-root UID/GID, with no supplementary groups. This requires SETUID and SETGID. Do not make the container privileged. If you remove or replace the directory itself, recreate the container. Check permission and user namespace mappings if setup fails.
 
-3. Copy **only** `custom_components/plasma_bigscreen` into the configuration's `custom_components` directory, recreate the container with the mount and select **Settings → Devices & services → Add integration → Plasma Bigscreen**. Confirm the local connection.
+3. Install the component via HACS or manually copy **only** `custom_components/plasma_bigscreen` into the configuration's `custom_components` directory. Recreate the HA container with the mount. With Bigscreen running, verify the connection from inside the container (replace `CONTAINER` with its name):
+
+   ```sh
+   docker exec -w /config CONTAINER python -B -c 'from custom_components.plasma_bigscreen.client import read; print(read())'
+   ```
+
+   Expect a `Snapshot` with a power code and an active-source flag. If it fails, check `systemctl --user status plasma-bigscreen-proxy.service`, the directory ownership and mount, and the Bigscreen CEC setting. Then select **Settings → Devices & services → Add integration → Plasma Bigscreen**.
 4. To remove it, remove the integration, component and mount, then disable the dedicated user service with `systemctl --user disable --now plasma-bigscreen-proxy.service` and remove its unit file.
 
 ## Development
@@ -62,13 +72,13 @@ The lifecycle test verifies the power feature flags without sending power comman
 ```sh
 docker run --rm --network none --read-only --cap-drop ALL --cap-add SETUID --cap-add SETGID \
   --tmpfs /config --tmpfs /tmp -w /config \
-  -v "$XDG_RUNTIME_DIR/plasma-bigscreen:/run/plasma-bigscreen:ro" \
+  -v "${BIGSCREEN_PROXY_DIR:?set the dedicated proxy directory}:/run/plasma-bigscreen:ro" \
   -v "$PWD/custom_components:/config/custom_components:ro" -v "$PWD/tests:/tests:ro" \
   --entrypoint python "$HA_IMAGE" -B /tests/smoke.py
 ```
 
-## HACS and roadmap
+## Distribution
 
-This is not a published HACS release. HACS would distribute the integration only; desktop setup is separate. Before publication, choose a license and public owner, set `codeowners`, `documentation` and `issue_tracker` in the component manifest, add a GitHub description and topics, and validate installation from a fresh checkout. See the [HACS requirements](https://www.hacs.xyz/docs/publish/integration/).
+For a default HACS listing, choose a license and public owner, set `codeowners`, `documentation` and `issue_tracker` in the component manifest, add a GitHub description and topics, and validate installation from a fresh checkout. See the [HACS requirements](https://www.hacs.xyz/docs/publish/integration/).
 
 See [design and trade-offs](docs/design.md) for the adapter sharing constraints and the limits of power control.
