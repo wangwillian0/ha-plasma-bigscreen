@@ -4,11 +4,50 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
+from homeassistant.components.media_player import MediaPlayerEntityFeature as Feature
+from homeassistant.exceptions import HomeAssistantError
+
 from custom_components.plasma_bigscreen import media_player as mp
-from custom_components.plasma_bigscreen.reader import Snapshot
+from custom_components.plasma_bigscreen.client import Snapshot
 
 
 class TestTV(unittest.TestCase):
+    def test_explicit_power_uses_tv_only_and_waits_for_readback(self):
+        tv = mp.BigscreenTV()
+        self.assertIn(Feature.TURN_OFF, tv.supported_features)
+        self.assertIn(Feature.TURN_ON, tv.supported_features)
+        with patch.object(mp, "read", return_value=Snapshot(0, True)):
+            tv.update()
+        with patch(
+            "custom_components.plasma_bigscreen.client._call",
+            return_value="boolean true",
+        ) as call:
+            tv.turn_off()
+            call.assert_called_once_with("sendStandby", "int32:0")
+            self.assertEqual(tv.state, "on")
+            call.reset_mock()
+            tv.turn_on()
+            call.assert_called_once_with("sendImageViewOn", "int32:0")
+
+    def test_failed_command_does_not_retry_or_claim_success(self):
+        tv = mp.BigscreenTV()
+        for reply in (
+            "boolean false",
+            "invalid",
+            OSError(),
+            subprocess.TimeoutExpired("call", 5),
+        ):
+            with (
+                self.subTest(reply=reply),
+                patch(
+                    "custom_components.plasma_bigscreen.client._call",
+                    side_effect=[reply],
+                ) as call,
+            ):
+                with self.assertRaises(HomeAssistantError):
+                    tv.turn_off()
+                call.assert_called_once_with("sendStandby", "int32:0")
+
     def test_power_and_recovery(self):
         tv = mp.BigscreenTV()
         self.assertEqual(tv.device_class, "tv")

@@ -1,4 +1,4 @@
-"""Read the Bigscreen input handler through a local, filtered D-Bus socket."""
+"""Access the Bigscreen input handler through a local, filtered D-Bus socket."""
 
 import os
 import stat
@@ -64,3 +64,10 @@ def read() -> Snapshot:
     if power not in POWER_REPLIES or active not in {"boolean true", "boolean false"}:
         raise OSError("Unexpected CEC response")
     return Snapshot(POWER_REPLIES[power], active == "boolean true")
+
+
+def set_power(*, on: bool) -> None:
+    """Address only the TV. Acknowledgement is not a state observation."""
+    method = "sendImageViewOn" if on else "sendStandby"
+    if _call(method, "int32:0") != "boolean true":
+        raise OSError("Bigscreen did not acknowledge the TV power command")

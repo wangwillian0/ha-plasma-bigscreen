@@ -5,7 +5,7 @@ from subprocess import SubprocessError
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 
 from . import DOMAIN
-from .reader import read
+from .client import read
 
 
 class BigscreenFlow(ConfigFlow, domain=DOMAIN):

@@ -4,15 +4,15 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from custom_components.plasma_bigscreen import reader
+from custom_components.plasma_bigscreen import client
 
 
-class TestReader(unittest.TestCase):
+class TestClient(unittest.TestCase):
     def test_read_only_snapshot(self):
         with patch.object(
-            reader, "_call", side_effect=["boolean true", "int32 0", "boolean false"]
+            client, "_call", side_effect=["boolean true", "int32 0", "boolean false"]
         ) as call:
-            snapshot = reader.read()
+            snapshot = client.read()
             self.assertEqual(snapshot.power, 0)
             self.assertFalse(snapshot.active)
             self.assertEqual(
@@ -33,19 +33,19 @@ class TestReader(unittest.TestCase):
         ):
             with (
                 self.subTest(replies=replies),
-                patch.object(reader, "_call", side_effect=replies),
+                patch.object(client, "_call", side_effect=replies),
                 self.assertRaises(OSError),
             ):
-                reader.read()
+                client.read()
 
     def test_rejects_shared_proxy_directory(self):
         with (
-            patch.object(reader.Path, "lstat") as lookup,
-            patch.object(reader.subprocess, "run") as launch,
+            patch.object(client.Path, "lstat") as lookup,
+            patch.object(client.subprocess, "run") as launch,
         ):
             lookup.return_value = SimpleNamespace(
                 st_mode=0o040777, st_uid=42, st_gid=42
             )
             with self.assertRaises(OSError):
-                reader.read()
+                client.read()
             launch.assert_not_called()

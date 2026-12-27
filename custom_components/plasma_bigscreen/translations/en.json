@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Plasma Bigscreen",
-        "description": "Connect to the local read-only Bigscreen proxy. Set up the proxy and mount its directory first."
+        "description": "Read TV status and control standby and wake through Plasma Bigscreen. Set up the filtered proxy and mount its directory first."
       }
     },
     "error": {

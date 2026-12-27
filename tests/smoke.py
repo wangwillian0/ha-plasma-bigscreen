@@ -1,9 +1,10 @@
-"""Run only in an empty, disposable HA configuration with a read-only proxy."""
+"""Read-only checks for an empty, disposable HA configuration."""
 
 import asyncio
 from pathlib import Path
 
 from homeassistant import bootstrap, runner
+from homeassistant.components.media_player import MediaPlayerEntityFeature
 from homeassistant.helpers import device_registry, entity_registry
 
 DOMAIN = "plasma_bigscreen"
@@ -42,6 +43,9 @@ async def main():
         assert state and state.state in ("on", "off", "unknown")
         assert state.attributes["device_class"] == "tv"
         assert isinstance(state.attributes["active_source"], bool)
+        features = MediaPlayerEntityFeature(state.attributes["supported_features"])
+        assert MediaPlayerEntityFeature.TURN_ON in features
+        assert MediaPlayerEntityFeature.TURN_OFF in features
         print("TV registration and status checks passed", flush=True)
         duplicate = await flows.async_init(DOMAIN, context={"source": "user"})
         assert duplicate["type"] == "abort"

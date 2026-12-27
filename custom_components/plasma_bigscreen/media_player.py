@@ -6,15 +6,17 @@ from subprocess import SubprocessError
 from homeassistant.components.media_player import (
     MediaPlayerDeviceClass,
     MediaPlayerEntity,
+    MediaPlayerEntityFeature,
     MediaPlayerState,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DOMAIN
-from .reader import read
+from .client import read, set_power
 
 SCAN_INTERVAL = timedelta(seconds=15)
 
@@ -31,12 +33,27 @@ class BigscreenTV(MediaPlayerEntity):
     """HA runs synchronous update() in its executor, not the event loop."""
 
     _attr_device_class = MediaPlayerDeviceClass.TV
+    _attr_supported_features = (
+        MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
+    )
     _attr_has_entity_name = True
     _attr_name = None
     _attr_unique_id = f"{DOMAIN}_tv"
     _attr_device_info = DeviceInfo(
         identifiers={(DOMAIN, DOMAIN)}, name="Plasma Bigscreen"
     )
+
+    def turn_on(self) -> None:
+        self._set_power(on=True)
+
+    def turn_off(self) -> None:
+        self._set_power(on=False)
+
+    def _set_power(self, *, on: bool) -> None:
+        try:
+            set_power(on=on)
+        except (OSError, SubprocessError) as err:
+            raise HomeAssistantError("Could not confirm the TV power command") from err
 
     def update(self) -> None:
         try:
