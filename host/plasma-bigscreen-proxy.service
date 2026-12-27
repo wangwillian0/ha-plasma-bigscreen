@@ -5,6 +5,8 @@ PartOf=graphical-session.target
 [Service]
 UMask=0077
 ExecStart=/usr/bin/xdg-dbus-proxy unix:path=%t/bus %h/.local/state/ha-bigscreen-proxy/bus --filter \
+    --see=org.kde.KWin \
+    --own=org.homeassistant.PlasmaBigscreen.Focus \
     --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.isCecControllerConnected@/InputHandler \
     --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.queryDevicePowerStatus@/InputHandler \
     --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.isActiveSource@/InputHandler \

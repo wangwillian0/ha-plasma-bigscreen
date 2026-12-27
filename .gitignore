@@ -11,6 +11,12 @@
 !/host/
 /host/*
 !/host/*.service
+!/host/ha-bigscreen-focus/
+/host/ha-bigscreen-focus/**
+!/host/ha-bigscreen-focus/metadata.json
+!/host/ha-bigscreen-focus/contents/
+!/host/ha-bigscreen-focus/contents/ui/
+!/host/ha-bigscreen-focus/contents/ui/main.qml
 !/custom_components/
 /custom_components/*
 !/custom_components/plasma_bigscreen/

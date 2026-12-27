@@ -12,5 +12,16 @@
     "abort": {
       "already_configured": "Plasma Bigscreen is already configured."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Foreground application",
+        "description": "Requires the optional KWin script and focus proxy rules. Home Assistant may store application IDs in history. Only matching media players will be shown. Without a focus reply, only TV power and source status remain.",
+        "data": {
+          "track_focus": "Track the foreground application"
+        }
+      }
+    }
   }
 }

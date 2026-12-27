@@ -2,13 +2,25 @@
 
 from subprocess import SubprocessError
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+import voluptuous as vol
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
+from homeassistant.core import callback
 
 from . import DOMAIN
 from .client import read
 
 
 class BigscreenFlow(ConfigFlow, domain=DOMAIN):
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlowWithReload:
+        return BigscreenOptions()
+
     async def async_step_user(self, user_input=None) -> ConfigFlowResult:
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
@@ -21,3 +33,18 @@ class BigscreenFlow(ConfigFlow, domain=DOMAIN):
             else:
                 return self.async_create_entry(title="Plasma Bigscreen", data={})
         return self.async_show_form(step_id="user", errors=errors)
+
+
+class BigscreenOptions(OptionsFlowWithReload):
+    """Do not request application IDs unless the user opts in."""
+
+    async def async_step_init(self, user_input=None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        enabled = self.config_entry.options.get("track_focus", False)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {vol.Required("track_focus", default=enabled): bool}
+            ),
+        )

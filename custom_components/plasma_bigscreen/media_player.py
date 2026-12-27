@@ -16,7 +16,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DOMAIN
-from .client import media, read, set_power
+from .client import desktop, read, set_power
 
 SCAN_INTERVAL = timedelta(seconds=5)
 POWER = MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
@@ -34,7 +34,10 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities([BigscreenTV()], update_before_add=True)
+    async_add_entities(
+        [BigscreenTV(track_focus=entry.options.get("track_focus", False))],
+        update_before_add=True,
+    )
 
 
 class BigscreenTV(MediaPlayerEntity):
@@ -49,6 +52,9 @@ class BigscreenTV(MediaPlayerEntity):
     _attr_device_info = DeviceInfo(
         identifiers={(DOMAIN, DOMAIN)}, name="Plasma Bigscreen"
     )
+
+    def __init__(self, *, track_focus: bool = False) -> None:
+        self._track_focus = track_focus
 
     def turn_on(self) -> None:
         self._set_power(on=True)
@@ -85,27 +91,32 @@ class BigscreenTV(MediaPlayerEntity):
             status = read()
             if status.power != 0 or not status.active:
                 raise HomeAssistantError("Bigscreen is not active")
-            media(
-                {
+            desktop(
+                track_focus=self._track_focus,
+                command={
+                    "app_id": self.app_id,
                     "command": action,
                     "position": position,
                     "owner": session["owner"],
                     "track": session["track"],
-                }
+                },
             )
         except (OSError, SubprocessError, ValueError) as err:
             raise HomeAssistantError(
                 "Player changed or did not accept the action"
             ) from err
 
-    def _set_session(self, session: dict | None) -> None:
+    def _set_session(self, session: dict | None, focus: str | None = None) -> None:
         values = session or {}
         if session != self._session:
             self._attr_media_position_updated_at = (
                 datetime.now(UTC) if values.get("position") is not None else None
             )
         self._session = session
-        self._attr_app_name = values.get("name")
+        self._attr_app_id = focus
+        self._attr_app_name = values.get("name") or (
+            "Plasma Bigscreen" if focus == "plasmashell" else focus
+        )
         self._attr_media_title = values.get("title")
         self._attr_media_artist = values.get("artist")
         self._attr_media_duration = values.get("duration")
@@ -132,11 +143,11 @@ class BigscreenTV(MediaPlayerEntity):
             status.power
         )
         self._attr_extra_state_attributes = {"active_source": status.active}
-        session = None
+        focus = session = None
         if status.power == 0 and status.active:
             try:
-                session = media()
+                focus, session = desktop(track_focus=self._track_focus)
             except (OSError, SubprocessError, ValueError):
                 # The TV and power controls must work even without MPRIS.
                 pass
-        self._set_session(session)
+        self._set_session(session, focus)

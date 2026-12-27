@@ -6,9 +6,9 @@ Monitor, wake and put a TV connected to KDE Plasma Bigscreen into standby. Bigsc
 
 ## Desktop playback (optional)
 
-When the TV is on and Bigscreen is the active source, the same entity can report `playing` or `paused`, player name, title, artist, duration and position. It offers play, pause, seek, next and previous only when the player advertises them. These are desktop MPRIS sessions, not TV-native apps or a guarantee that a window is in front. A background player or a lingering paused session can appear. The integration prefers one playing session over paused sessions, excludes KDE Connect, and does not guess when multiple players tie. Missing session data does not disable TV power.
+When the TV is on and Bigscreen is the active source, the same entity can report `playing` or `paused`, player name, title, artist, duration and position. It offers play, pause, seek, next and previous only when the player advertises them. By default these are desktop MPRIS sessions, not TV-native apps or a guarantee that a window is in front. A background player or a lingering paused session can appear. The integration prefers one playing session over paused sessions, excludes KDE Connect, and does not guess when multiple players tie. Missing session data does not disable TV power.
 
-**Privacy:** the supplied proxy unit enables media access. Titles and artists may be stored in HA history. The component does not forward artwork paths, media URLs or window titles. For power only, keep the previous proxy policy or omit the `org.mpris.MediaPlayer2.*` rules (end the previous line without a continuation). When upgrading, update and restart the host proxy too; HACS cannot change a desktop service.
+**Privacy:** the supplied proxy unit enables media access. Titles and artists may be stored in HA history. The component does not forward artwork paths, media URLs or window titles. For power only, keep the previous power-only proxy policy or omit the `--see`, `--own` and `org.mpris.MediaPlayer2.*` rules (end the final rule without a continuation). When upgrading, update and restart the host proxy too; HACS cannot change a desktop service.
 
 Use `media_player.turn_off` for standby or `media_player.turn_on` for wake. Power actions target the TV only. The integration never broadcasts standby, toggles power or explicitly selects an input. Some TVs may switch inputs automatically when woken. A command acknowledgement is not confirmation that a picture is visible.
 
@@ -57,13 +57,38 @@ HACS installs the component, not the host service or the container mount. Comple
    Expect a `Snapshot` with a power code and an active-source flag. If it fails, check `systemctl --user status plasma-bigscreen-proxy.service`, the directory ownership and mount, and the Bigscreen CEC setting. Then select **Settings → Devices & services → Add integration → Plasma Bigscreen**.
 4. To remove it, remove the integration, component and mount, then disable the dedicated user service with `systemctl --user disable --now plasma-bigscreen-proxy.service` and remove its unit file.
 
+## Foreground application (optional, disabled by default)
+
+With focus tracking enabled, `app_id` is the focused desktop application ID on the TV output. Use it in automations, not a translated display name. `app_name` uses a matching player's identity when available, otherwise the ID (or Plasma Bigscreen for `plasmashell`). The shell can include overlays. This cannot see TV-native apps, other HDMI inputs or the contents of a window.
+
+While the TV is on and Bigscreen reports itself as the active source, the component requests one snapshot per poll. A paused background player no longer supplies the title or controls when another app has focus. A missing, ambiguous or unmatched player leaves the TV `on`. If focus is unavailable the component clears the app and playback details, not the TV power controls. Turn the option off for the original media-only behavior. After a reboot, check `active_source` if apps do not appear: the TV may be on without reporting the PC as active. Select the PC input on the TV if necessary.
+
+**Privacy:** application IDs can appear in Home Assistant history. The KWin script reads the active window's ID or resource class, not its title, other windows or URLs. It reports to the owner of a dedicated desktop bus name. Other clients on the same user bus or with proxy access could also request this ID. Install only in a trusted session. The component checks that replies come from KWin. The two optional proxy rules allow seeing the KWin name and owning the receiver name, not calling KWin methods. You may omit both rules if you skip this feature.
+
+1. Use the updated proxy unit above. This option also requires KWin 6 with the `org.kde.kwin` and `org.kde.plasma.workspace.dbus` QML modules. From the checkout, in the desktop session, run:
+
+   ```sh
+   kpackagetool6 -t KWin/Script --install "$PWD/host/ha-bigscreen-focus"
+   ```
+
+2. With one output, no output setting is necessary. For multiple outputs, set `TV_OUTPUT` to the TV connector name reported by `kscreen-doctor -o`, then run `kwriteconfig6 --file kwinrc --group Script-ha-bigscreen-focus --key Output "${TV_OUTPUT:?set the TV connector}"`. Without a selection, multiple outputs return no ID. Enable the script:
+
+   ```sh
+   kwriteconfig6 --file kwinrc --group Plugins --key ha-bigscreen-focusEnabled --type bool true
+   busctl --user --expect-reply=no call org.kde.KWin /KWin org.kde.KWin reconfigure
+   busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting isScriptLoaded s ha-bigscreen-focus
+   ```
+
+3. In Home Assistant open **Settings → Devices & services → Plasma Bigscreen → Configure** and enable **Track the foreground application**. Switch between two applications and check `app_id` after each polling interval. If KWin reports the package is not loaded, check the script setting and sign out and back in.
+4. To uninstall, turn off the HA option first. Disable the script by repeating step 2 with `false`, reconfigure KWin, then run `kpackagetool6 -t KWin/Script --remove ha-bigscreen-focus`. Use `--upgrade` instead of `--install` when updating an installed package; disable it and re-enable it to reload changed code.
+
 ## Development
 
 Use a locally available Home Assistant image (`HA_IMAGE`). Run offline tests from the repository root; they require no TV or proxy:
 
 ```sh
 docker run --rm --network none --cap-drop ALL --read-only \
-  -v "$PWD/custom_components:/lab/custom_components:ro" -v "$PWD/tests:/lab/tests:ro" \
+  -v "$PWD/custom_components:/lab/custom_components:ro" -v "$PWD/tests:/lab/tests:ro" -v "$PWD/host:/lab/host:ro" \
   -w /lab --entrypoint python "$HA_IMAGE" -B -m unittest discover -s tests -v
 ```
 

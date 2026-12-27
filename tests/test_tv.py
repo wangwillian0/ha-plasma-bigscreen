@@ -13,7 +13,7 @@ from custom_components.plasma_bigscreen.client import Snapshot
 
 class TestTV(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.object(mp, "media", return_value=None))
+        self.enterContext(patch.object(mp, "desktop", return_value=(None, None)))
 
     def test_explicit_power_uses_tv_only_and_waits_for_readback(self):
         tv = mp.BigscreenTV()

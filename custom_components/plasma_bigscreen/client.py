@@ -48,13 +48,16 @@ def _run(argv: list[str], data: str = "") -> str:
     return result.stdout.strip()
 
 
-def media(command: dict | None = None) -> dict | None:
-    """Use a short-lived typed client for nested MPRIS D-Bus replies."""
+def desktop(
+    *, track_focus: bool, command: dict | None = None
+) -> tuple[str | None, dict | None]:
+    """Read focus and media in a single unprivileged, short-lived process."""
     response = _run(
         [sys.executable, "-IB", str(Path(__file__).with_name("mpris.py"))],
-        json.dumps(command),
+        json.dumps({"command": command, "track_focus": track_focus}),
     )
-    return json.loads(response)
+    focus, session = json.loads(response)
+    return focus, session
 
 
 def _call(method: str, *args: str) -> str:

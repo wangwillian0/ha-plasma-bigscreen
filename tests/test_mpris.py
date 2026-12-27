@@ -117,8 +117,12 @@ class TestTVMedia(unittest.TestCase):
             ),
             patch.object(
                 mp,
-                "media",
-                side_effect=[session, dict(session, status="paused"), OSError()],
+                "desktop",
+                side_effect=[
+                    (None, session),
+                    (None, dict(session, status="paused")),
+                    OSError(),
+                ],
             ) as media,
         ):
             tv.update()
@@ -151,17 +155,19 @@ class TestTVMedia(unittest.TestCase):
         session = mpris.describe(":1.2", "Example", properties())
         with (
             patch.object(mp, "read", return_value=client.Snapshot(0, True)) as read,
-            patch.object(mp, "media", return_value=session) as media,
+            patch.object(mp, "desktop", return_value=(None, session)) as media,
         ):
             tv.update()
             tv.media_seek(2)
             media.assert_called_with(
-                {
+                track_focus=False,
+                command={
+                    "app_id": None,
                     "owner": ":1.2",
                     "track": "/test/one",
                     "command": "SetPosition",
                     "position": 2,
-                }
+                },
             )
             read.return_value = client.Snapshot(0, False)
             with self.assertRaises(HomeAssistantError):

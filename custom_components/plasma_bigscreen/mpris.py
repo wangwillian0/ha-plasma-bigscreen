@@ -1,18 +1,20 @@
-"""One MPRIS operation as the socket owner. Never pass media URLs to HA."""
+"""One desktop request as the proxy owner. Never pass media URLs to HA."""
 
 import asyncio
 import json
 import math
+import re
 import sys
 
 from dbus_fast import Message, MessageType, unpack_variants
 from dbus_fast.aio import MessageBus
-from dbus_fast.constants import MessageFlag
+from dbus_fast.constants import MessageFlag, NameFlag, RequestNameReply
 
 ROOT = "org.mpris.MediaPlayer2"
 PLAYER = ROOT + ".Player"
 OBJECT = "/org/mpris/MediaPlayer2"
 DAEMON = "org.freedesktop.DBus"
+FOCUS = "org.homeassistant.PlasmaBigscreen.Focus"
 CAPABILITIES = {
     "Play": "CanPlay",
     "Pause": "CanPause",
@@ -82,6 +84,49 @@ async def call(bus, destination, interface, member, signature="", body=None):
     return unpack_variants(reply.body[0]) if reply.body else None
 
 
+def app_id(value: str | None) -> str | None:
+    """Treat the desktop-provided identifier as untrusted display data."""
+    if isinstance(value, str) and re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", value
+    ):
+        return value
+    return None
+
+
+async def foreground(bus) -> str | None:
+    """Request one snapshot. The short-lived connection releases the name on exit."""
+    result = asyncio.get_running_loop().create_future()
+    owner = await call(bus, DAEMON, DAEMON, "GetNameOwner", "s", ["org.kde.KWin"])
+
+    def receive(msg):
+        if (
+            msg.message_type == MessageType.METHOD_CALL
+            and msg.sender == owner
+            and msg.path == "/Focus"
+            and msg.interface == FOCUS
+            and msg.member == "Observe"
+            and msg.signature == "s"
+        ):
+            if not result.done():
+                result.set_result(app_id(msg.body[0]))
+            return Message.new_method_return(msg)
+        return None
+
+    bus.add_message_handler(receive)
+    try:
+        async with asyncio.timeout(0.5):
+            if (
+                await bus.request_name(FOCUS, NameFlag.DO_NOT_QUEUE)
+                != RequestNameReply.PRIMARY_OWNER
+            ):
+                return None
+            return await result
+    except TimeoutError:
+        return None
+    finally:
+        bus.remove_message_handler(receive)
+
+
 async def inspect_player(bus, name):
     # Keep all calls tied to the original process even if its name changes hands.
     owner = await call(bus, DAEMON, DAEMON, "GetNameOwner", "s", [name])
@@ -89,7 +134,10 @@ async def inspect_player(bus, name):
     if props.get("PlaybackStatus") not in ("Playing", "Paused"):
         return None
     root = await call(bus, owner, DAEMON + ".Properties", "GetAll", "s", [ROOT])
-    return describe(owner, root.get("Identity") or name.split(".")[3], props)
+    session = describe(owner, root.get("Identity") or name.split(".")[3], props)
+    if session:
+        session["desktop"] = app_id(root.get("DesktopEntry"))
+    return session
 
 
 async def send(bus, session, request):
@@ -114,18 +162,49 @@ async def send(bus, session, request):
     await call(bus, session["owner"], PLAYER, cmd, signature, body)
 
 
+def matches(focus: str, session: dict | None) -> bool:
+    """Prefer an explicit desktop ID. Some players only publish an Identity."""
+    if not session:
+        return False
+    if desktop_id := session.get("desktop"):
+        return desktop_id == focus
+    return session["name"].casefold() in {
+        focus.casefold(),
+        focus.rsplit(".", 1)[-1].casefold(),
+    }
+
+
+async def desktop(bus, track_focus: bool, command: dict | None):
+    """Select a fresh session for the current app, never a stale background player."""
+    focus = await foreground(bus) if track_focus else None
+    if command and track_focus and (not focus or command.get("app_id") != focus):
+        raise ValueError("Foreground changed")
+    if track_focus and not focus:
+        return None, None
+    try:
+        async with asyncio.timeout(2):
+            names = await call(bus, DAEMON, DAEMON, "ListNames")
+            sessions = await asyncio.gather(
+                *(inspect_player(bus, n) for n in names if local_player(n))
+            )
+    except OSError:
+        if command:
+            raise
+        return focus, None
+    if track_focus:
+        sessions = [s for s in sessions if matches(focus, s)]
+    session = choose(sessions)
+    if command:
+        await send(bus, session, command)
+    return focus, session
+
+
 async def main():
     request = json.load(sys.stdin)
     bus = await MessageBus(bus_address="unix:path=/run/plasma-bigscreen/bus").connect()
     try:
-        names = await call(bus, DAEMON, DAEMON, "ListNames")
-        sessions = await asyncio.gather(
-            *(inspect_player(bus, n) for n in names if local_player(n))
-        )
-        session = choose(sessions)
-        if request:
-            await send(bus, session, request)
-        print(json.dumps(session))
+        result = await desktop(bus, request["track_focus"], request["command"])
+        print(json.dumps(result))
     finally:
         bus.disconnect()
 

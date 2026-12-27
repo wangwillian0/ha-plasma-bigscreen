@@ -1,0 +1,11 @@
+{
+  "KPackageStructure": "KWin/Script",
+  "KPlugin": {
+    "Id": "ha-bigscreen-focus",
+    "Name": "Plasma Bigscreen foreground app",
+    "Description": "Report one application ID to the Home Assistant Bigscreen receiver on request",
+    "EnabledByDefault": false,
+    "Version": "0.4.0"
+  },
+  "X-Plasma-API": "declarativescript"
+}

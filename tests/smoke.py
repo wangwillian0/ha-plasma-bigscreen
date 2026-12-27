@@ -52,6 +52,26 @@ async def main():
             )
             print("Media session visible", flush=True)
         print("TV registration and status checks passed", flush=True)
+        assert not entry.options.get("track_focus", False)
+        assert "app_id" not in state.attributes
+        assert entry.supports_options, "Missing focus options"
+        for enabled in (True, False):
+            options = hass.config_entries.options
+            form = await options.async_init(entry.entry_id, context={"source": "user"})
+            assert form["type"] == "form"
+            result = await options.async_configure(
+                form["flow_id"], {"track_focus": enabled}
+            )
+            assert result["type"] == "create_entry"
+            await hass.async_block_till_done()
+            assert entry.options["track_focus"] is enabled
+            current = hass.states.get(record.entity_id)
+            assert current.state != "unavailable"
+            if not enabled:
+                assert "app_id" not in current.attributes
+            elif current.attributes.get("app_id"):
+                print("Foreground ID received", flush=True)
+        print("Focus opt-in, reload and opt-out passed", flush=True)
         duplicate = await flows.async_init(DOMAIN, context={"source": "user"})
         assert duplicate["type"] == "abort"
         unloaded = await hass.config_entries.async_unload(entry.entry_id)
