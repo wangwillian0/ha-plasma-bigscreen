@@ -1,0 +1,18 @@
+[Unit]
+Description=Read-only Plasma Bigscreen status for Home Assistant
+PartOf=graphical-session.target
+
+[Service]
+RuntimeDirectory=plasma-bigscreen
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+ExecStart=/usr/bin/xdg-dbus-proxy unix:path=%t/bus %t/plasma-bigscreen/bus --filter \
+    --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.isCecControllerConnected@/InputHandler \
+    --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.queryDevicePowerStatus@/InputHandler \
+    --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.isActiveSource@/InputHandler
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

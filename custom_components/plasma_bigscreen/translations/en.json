@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Plasma Bigscreen",
+        "description": "Connect to the local read-only Bigscreen proxy. Set up the proxy and mount its directory first."
+      }
+    },
+    "error": {
+      "cannot_connect": "Check the filtered proxy, directory permissions, dbus-send and the Bigscreen CEC controller."
+    },
+    "abort": {
+      "already_configured": "Plasma Bigscreen is already configured."
+    }
+  }
+}

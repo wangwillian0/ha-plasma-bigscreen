@@ -1,0 +1,9 @@
+{
+  "domain": "plasma_bigscreen",
+  "name": "Plasma Bigscreen",
+  "codeowners": [],
+  "config_flow": true,
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "version": "0.1.0"
+}
