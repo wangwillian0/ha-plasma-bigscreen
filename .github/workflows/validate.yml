@@ -1,0 +1,62 @@
+name: Validate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HA_IMAGE: ghcr.io/home-assistant/home-assistant:2026.12.2
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify the component ships the project license
+        run: cmp LICENSE custom_components/plasma_bigscreen/LICENSE
+      - name: Check Python
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lint"
+          "$RUNNER_TEMP/lint/bin/pip" install 'ruff==0.17.8'
+          "$RUNNER_TEMP/lint/bin/ruff" check custom_components host tests
+          "$RUNNER_TEMP/lint/bin/ruff" format --check custom_components host tests
+      - name: Unit tests
+        run: |
+          docker run --rm --network none --cap-drop ALL --read-only \
+            --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,noexec,nosuid,mode=1777 \
+            -v "$PWD/custom_components:/lab/custom_components:ro" \
+            -v "$PWD/tests:/lab/tests:ro" -v "$PWD/host:/lab/host:ro" \
+            -w /lab --entrypoint python "$HA_IMAGE" -B -m unittest discover -s tests -v
+      - name: Disposable Home Assistant lifecycle and synthetic controls
+        run: |
+          docker run --rm --network none --cap-drop ALL --read-only \
+            --tmpfs /config --tmpfs /tmp -w /config \
+            -v "$PWD/custom_components:/config/custom_components:ro" \
+            -v "$PWD/tests:/tests:ro" \
+            --entrypoint python "$HA_IMAGE" -B /tests/smoke.py --offline
+
+  hassfest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235
+
+  hacs:
+    # Check the pushed repository and its GitHub settings separately from local tests.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa
+        with:
+          category: integration
+          comment: "false"
