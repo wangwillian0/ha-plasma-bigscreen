@@ -12,6 +12,9 @@ ExecStart=/usr/bin/xdg-dbus-proxy unix:path=%t/bus %h/.local/state/ha-bigscreen-
     --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.isActiveSource@/InputHandler \
     --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.sendStandby@/InputHandler \
     --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.sendImageViewOn@/InputHandler \
+    --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.sendActiveSource@/InputHandler \
+    --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.sendVolumeUp@/InputHandler \
+    --call=org.kde.plasma.bigscreen.inputhandler=org.kde.plasma.bigscreen.inputhandler.sendVolumeDown@/InputHandler \
     --call=org.mpris.MediaPlayer2.*=org.freedesktop.DBus.Properties.GetAll@/org/mpris/MediaPlayer2 \
     --call=org.mpris.MediaPlayer2.*=org.mpris.MediaPlayer2.Player.Play@/org/mpris/MediaPlayer2 \
     --call=org.mpris.MediaPlayer2.*=org.mpris.MediaPlayer2.Player.Pause@/org/mpris/MediaPlayer2 \

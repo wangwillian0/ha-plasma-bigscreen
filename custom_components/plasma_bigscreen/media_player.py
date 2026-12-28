@@ -16,9 +16,17 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DOMAIN
-from .client import desktop, read, set_power
+from .client import (
+    ControlDeniedError,
+    desktop,
+    read,
+    select_bigscreen,
+    set_power,
+    step_volume,
+)
 
 SCAN_INTERVAL = timedelta(seconds=5)
+SOURCE = "Plasma Bigscreen"
 POWER = MediaPlayerEntityFeature.TURN_ON | MediaPlayerEntityFeature.TURN_OFF
 ACTIONS = {
     "Play": MediaPlayerEntityFeature.PLAY,
@@ -35,7 +43,13 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     async_add_entities(
-        [BigscreenTV(track_focus=entry.options.get("track_focus", False))],
+        [
+            BigscreenTV(
+                track_focus=entry.options.get("track_focus", False),
+                allow_source=entry.options.get("allow_source", False),
+                allow_volume=entry.options.get("allow_volume", False),
+            )
+        ],
         update_before_add=True,
     )
 
@@ -53,8 +67,60 @@ class BigscreenTV(MediaPlayerEntity):
         identifiers={(DOMAIN, DOMAIN)}, name="Plasma Bigscreen"
     )
 
-    def __init__(self, *, track_focus: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        track_focus: bool = False,
+        allow_source: bool = False,
+        allow_volume: bool = False,
+    ) -> None:
         self._track_focus = track_focus
+        self._allow_source = allow_source
+        self._allow_volume = allow_volume
+
+    @property
+    def source_list(self) -> list[str] | None:
+        return [SOURCE] if self._allow_source else None
+
+    def select_source(self, source: str) -> None:
+        """An explicit request only. Power-on and polling never claim an input."""
+        if not self._allow_source or source != SOURCE:
+            raise HomeAssistantError("Unsupported Bigscreen source")
+        try:
+            if read().power != 0:
+                raise HomeAssistantError("Turn the TV on before selecting Bigscreen")
+            select_bigscreen()
+        except ControlDeniedError as err:
+            self._allow_source = False
+            raise HomeAssistantError(
+                "Input selection denied. Check the proxy permissions and reload the integration"
+            ) from err
+        except (OSError, SubprocessError) as err:
+            raise HomeAssistantError(
+                "Could not confirm input selection. Check the Bigscreen proxy rules"
+            ) from err
+
+    def volume_up(self) -> None:
+        self._volume(up=True)
+
+    def volume_down(self) -> None:
+        self._volume(up=False)
+
+    def _volume(self, *, up: bool) -> None:
+        if not self._allow_volume:
+            raise HomeAssistantError("CEC volume control is disabled")
+        try:
+            status = read()
+            if status.power != 0 or not status.active:
+                raise HomeAssistantError("Bigscreen is not active")
+            step_volume(up=up)
+        except ControlDeniedError as err:
+            self._allow_volume = False
+            raise HomeAssistantError(
+                "Volume denied. Check the proxy permissions and reload the integration"
+            ) from err
+        except (OSError, SubprocessError) as err:
+            raise HomeAssistantError("Could not confirm the volume command") from err
 
     def turn_on(self) -> None:
         self._set_power(on=True)
@@ -122,6 +188,14 @@ class BigscreenTV(MediaPlayerEntity):
         self._attr_media_duration = values.get("duration")
         self._attr_media_position = values.get("position")
         features = POWER
+        if self._allow_source and self._attr_state == MediaPlayerState.ON:
+            features |= MediaPlayerEntityFeature.SELECT_SOURCE
+        if (
+            self._allow_volume
+            and self._attr_state == MediaPlayerState.ON
+            and self._attr_extra_state_attributes.get("active_source")
+        ):
+            features |= MediaPlayerEntityFeature.VOLUME_STEP
         for action in values.get("controls", []):
             features |= ACTIONS[action]
         self._attr_supported_features = features
@@ -132,9 +206,10 @@ class BigscreenTV(MediaPlayerEntity):
         try:
             status = read()
         except (OSError, SubprocessError):
+            self._attr_state = None
+            self._attr_source = None
             self._set_session(None)
             self._attr_available = False
-            self._attr_state = None
             self._attr_extra_state_attributes = {}
             return
         self._attr_available = True
@@ -143,6 +218,11 @@ class BigscreenTV(MediaPlayerEntity):
             status.power
         )
         self._attr_extra_state_attributes = {"active_source": status.active}
+        self._attr_source = (
+            SOURCE
+            if self._allow_source and status.power == 0 and status.active
+            else None
+        )
         focus = session = None
         if status.power == 0 and status.active:
             try:

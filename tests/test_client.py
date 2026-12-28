@@ -38,6 +38,22 @@ class TestClient(unittest.TestCase):
             ):
                 client.read()
 
+    def test_requires_a_private_bind_even_as_an_owner(self):
+        directory = SimpleNamespace(st_mode=0o040755, st_uid=42, st_gid=42)
+        socket = SimpleNamespace(st_mode=0o140700, st_uid=42)
+        with (
+            patch.object(client.os, "geteuid", return_value=42),
+            patch.object(client.Path, "lstat", side_effect=[directory, socket]),
+            patch.object(
+                client.subprocess,
+                "run",
+                return_value=SimpleNamespace(stdout="boolean true"),
+            ) as launch,
+        ):
+            with self.assertRaisesRegex(client.ConnectionIssue, "proxy_permissions"):
+                client._call("isCecControllerConnected")
+            launch.assert_not_called()
+
     def test_rejects_shared_proxy_directory(self):
         with (
             patch.object(client.Path, "lstat") as lookup,

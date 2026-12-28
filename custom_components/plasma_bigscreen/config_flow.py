@@ -1,6 +1,6 @@
 """Confirm the single local endpoint before registration."""
 
-from subprocess import SubprocessError
+from subprocess import SubprocessError, TimeoutExpired
 
 import voluptuous as vol
 from homeassistant.config_entries import (
@@ -12,7 +12,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 
 from . import DOMAIN
-from .client import read
+from .client import ConnectionIssue, read
 
 
 class BigscreenFlow(ConfigFlow, domain=DOMAIN):
@@ -28,6 +28,14 @@ class BigscreenFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             try:
                 await self.hass.async_add_executor_job(read)
+            except ConnectionIssue as err:
+                errors["base"] = err.key
+            except FileNotFoundError:
+                errors["base"] = "missing_client"
+            except TimeoutExpired:
+                errors["base"] = "timeout"
+            except PermissionError:
+                errors["base"] = "proxy_permissions"
             except (OSError, SubprocessError):
                 errors["base"] = "cannot_connect"
             else:
@@ -41,10 +49,20 @@ class BigscreenOptions(OptionsFlowWithReload):
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(data=user_input)
-        enabled = self.config_entry.options.get("track_focus", False)
+        options = self.config_entry.options
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
-                {vol.Required("track_focus", default=enabled): bool}
+                {
+                    vol.Required(
+                        "track_focus", default=options.get("track_focus", False)
+                    ): bool,
+                    vol.Required(
+                        "allow_source", default=options.get("allow_source", False)
+                    ): bool,
+                    vol.Required(
+                        "allow_volume", default=options.get("allow_volume", False)
+                    ): bool,
+                }
             ),
         )

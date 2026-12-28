@@ -7,7 +7,14 @@
       }
     },
     "error": {
-      "cannot_connect": "Check the filtered proxy, directory permissions, dbus-send and the Bigscreen CEC controller."
+      "cannot_connect": "Could not read TV status. Check that Bigscreen is running, the filtered proxy is active, and its CEC read permissions match this integration.",
+      "missing_mount": "The proxy directory is missing. Mount the dedicated directory at /run/plasma-bigscreen in the Home Assistant container and recreate the container.",
+      "proxy_socket": "The proxy socket is missing or invalid. Start the desktop proxy service and check that its socket belongs to the directory owner. Mount the directory, not the socket.",
+      "proxy_permissions": "Check the desktop user owns the private proxy directory (mode 0700). The container must use the same user ID or be able to drop privileges to it.",
+      "cec_disconnected": "Bigscreen is reachable but reports no CEC controller. Check CEC is enabled in Bigscreen and the desktop can access the adapter.",
+      "unexpected_reply": "Bigscreen returned an unexpected response. Check the input handler version and CEC support.",
+      "missing_client": "The Home Assistant container needs /usr/bin/dbus-send. Check that the client is installed inside the container, not just on the desktop.",
+      "timeout": "The Bigscreen status check timed out. Check the desktop session and filtered proxy, then try again."
     },
     "abort": {
       "already_configured": "Plasma Bigscreen is already configured."
@@ -16,10 +23,12 @@
   "options": {
     "step": {
       "init": {
-        "title": "Foreground application",
-        "description": "Requires the optional KWin script and focus proxy rules. Home Assistant may store application IDs in history. Only matching media players will be shown. Without a focus reply, only TV power and source status remain.",
+        "title": "TV and desktop options",
+        "description": "Foreground tracking needs the KWin script and focus proxy rules. Home Assistant may record application IDs. Only matching players are shown. HDMI input selection and volume steps need the corresponding proxy rules. Volume steps may control an audio receiver instead of TV speakers.",
         "data": {
-          "track_focus": "Track the foreground application"
+          "track_focus": "Track the foreground application",
+          "allow_source": "Allow explicit selection of the Bigscreen HDMI input",
+          "allow_volume": "Allow volume up and down on the active Bigscreen input"
         }
       }
     }

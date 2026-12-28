@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -16,6 +17,18 @@ SERVICE = "org.kde.plasma.bigscreen.inputhandler"
 POWER_REPLIES = {f"int32 {code}": code for code in (0, 1, 2, 3, 153)}
 
 
+class ConnectionIssue(OSError):
+    """A known connection failure with a public translation key."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(key)
+        self.key = key
+
+
+class ControlDeniedError(PermissionError):
+    """The proxy explicitly denied a control, not a status read."""
+
+
 class Snapshot(NamedTuple):
     power: int
     active: bool
@@ -23,14 +36,24 @@ class Snapshot(NamedTuple):
 
 def _run(argv: list[str], data: str = "") -> str:
     """Run a fixed client as the desktop user, never change HA's UID."""
-    info = SOCKET.parent.lstat()
+    try:
+        info = SOCKET.parent.lstat()
+    except FileNotFoundError as err:
+        raise ConnectionIssue("missing_mount") from err
     if (
         not stat.S_ISDIR(info.st_mode)
-        or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        or stat.S_IMODE(info.st_mode) != 0o700
         or not info.st_uid
         or not info.st_gid
+        or os.geteuid() not in (0, info.st_uid)
     ):
-        raise OSError("Expected a private, desktop-owned proxy directory")
+        raise ConnectionIssue("proxy_permissions")
+    try:
+        socket = SOCKET.lstat()
+    except FileNotFoundError as err:
+        raise ConnectionIssue("proxy_socket") from err
+    if not stat.S_ISSOCK(socket.st_mode) or socket.st_uid != info.st_uid:
+        raise ConnectionIssue("proxy_socket")
     identity = {}
     if os.geteuid() == 0:
         identity = {"user": info.st_uid, "group": info.st_gid, "extra_groups": []}
@@ -39,7 +62,9 @@ def _run(argv: list[str], data: str = "") -> str:
         env={"LC_ALL": "C"},
         input=data,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.PIPE
+        if argv[0] == "/usr/bin/dbus-send"
+        else subprocess.DEVNULL,
         timeout=5,
         check=True,
         text=True,
@@ -77,12 +102,15 @@ def _call(method: str, *args: str) -> str:
 
 def read() -> Snapshot:
     """Read one snapshot. CEC address zero is the TV, not an HDMI port."""
-    if _call("isCecControllerConnected") != "boolean true":
-        raise OSError("No CEC controller")
+    connected = _call("isCecControllerConnected")
+    if connected == "boolean false":
+        raise ConnectionIssue("cec_disconnected")
+    if connected != "boolean true":
+        raise ConnectionIssue("unexpected_reply")
     power = _call("queryDevicePowerStatus", "int32:0")
     active = _call("isActiveSource")
     if power not in POWER_REPLIES or active not in {"boolean true", "boolean false"}:
-        raise OSError("Unexpected CEC response")
+        raise ConnectionIssue("unexpected_reply")
     return Snapshot(POWER_REPLIES[power], active == "boolean true")
 
 
@@ -91,3 +119,28 @@ def set_power(*, on: bool) -> None:
     method = "sendImageViewOn" if on else "sendStandby"
     if _call(method, "int32:0") != "boolean true":
         raise OSError("Bigscreen did not acknowledge the TV power command")
+
+
+def _control(method: str) -> str:
+    try:
+        return _call(method)
+    except subprocess.CalledProcessError as err:
+        if (err.stderr or "").startswith(
+            "Error org.freedesktop.DBus.Error.AccessDenied:"
+        ):
+            raise ControlDeniedError("Control denied by proxy") from None
+        raise
+
+
+def step_volume(*, up: bool) -> None:
+    """Send one key. A returned audio status byte may mean unknown, not failure."""
+    reply = _control("sendVolumeUp" if up else "sendVolumeDown")
+    match = re.fullmatch(r"int32 ([0-9]{1,3})", reply)
+    if not match or int(match[1]) > 255:
+        raise OSError("Unexpected CEC audio reply")
+
+
+def select_bigscreen() -> None:
+    """Claim only Bigscreen's own HDMI input."""
+    if _control("sendActiveSource") != "boolean true":
+        raise OSError("Bigscreen did not acknowledge input selection")

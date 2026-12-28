@@ -31,3 +31,29 @@ class TestHost(unittest.TestCase):
             "console.log",
         ):
             self.assertNotIn(private, qml)
+
+    def test_only_expected_cec_methods_allowed(self):
+        unit = (
+            Path(__file__).resolve().parents[1] / "host/plasma-bigscreen-proxy.service"
+        )
+        service = "org.kde.plasma.bigscreen.inputhandler"
+        grants = [
+            s for s in unit.read_text().split() if s.startswith(f"--call={service}=")
+        ]
+        allowed = {
+            "isCecControllerConnected",
+            "queryDevicePowerStatus",
+            "isActiveSource",
+            "sendStandby",
+            "sendImageViewOn",
+            "sendActiveSource",
+            "sendVolumeUp",
+            "sendVolumeDown",
+        }
+        self.assertCountEqual(
+            grants,
+            [
+                f"--call={service}={service}.{method}@/InputHandler"
+                for method in allowed
+            ],
+        )
