@@ -141,6 +141,82 @@ class TestRouting(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(mpris.matches("org.example.Example", None))
 
+    async def test_one_unavailable_player_does_not_hide_the_focused_player(self):
+        focus = "org.example.Media"
+        selected = {
+            "desktop": focus,
+            "status": "playing",
+            "name": "Media",
+            "owner": ":1.4",
+            "track": "/track/one",
+            "controls": ["Pause"],
+        }
+        for failure in (OSError(), TimeoutError()):
+            with (
+                self.subTest(failure=type(failure)),
+                patch.object(mpris, "foreground", return_value=focus),
+                patch.object(
+                    mpris,
+                    "inspect_player",
+                    side_effect=[failure, selected, failure, selected],
+                ),
+                patch.object(
+                    mpris,
+                    "call",
+                    return_value=[mpris.ROOT + ".gone", mpris.ROOT + ".active"],
+                ) as calls,
+            ):
+                self.assertEqual(
+                    await mpris.desktop(None, True, None), (focus, selected)
+                )
+                stale = {
+                    "app_id": focus,
+                    "command": "Pause",
+                    "owner": ":1.5",
+                    "track": "/track/one",
+                }
+                with self.assertRaises(ValueError):
+                    await mpris.desktop(None, True, stale)
+                self.assertEqual(
+                    [c.args[3] for c in calls.await_args_list],
+                    ["ListNames", "ListNames"],
+                )
+
+    async def test_invalid_player_identity_and_desktop_entry_never_match_by_accident(
+        self,
+    ):
+        props = {"PlaybackStatus": "Playing"}
+        with patch.object(
+            mpris,
+            "call",
+            side_effect=[
+                ":1.3",
+                props,
+                {"Identity": "Media", "DesktopEntry": "../wrong"},
+            ],
+        ):
+            result = await mpris.inspect_player(None, mpris.ROOT + ".player")
+            self.assertFalse(mpris.matches("org.example.Media", result))
+        with patch.object(
+            mpris,
+            "call",
+            side_effect=[":1.3", props, {"Identity": "file:///private/player"}],
+        ):
+            result = await mpris.inspect_player(None, mpris.ROOT + ".player")
+            self.assertFalse(mpris.matches("org.example.player", result))
+
+    async def test_malformed_player_reply_preserves_focus(self):
+        focus = "org.example.Media"
+        with (
+            patch.object(mpris, "foreground", return_value=focus),
+            patch.object(
+                mpris,
+                "call",
+                side_effect=[[mpris.ROOT + ".player"], ":1.4", ["invalid"]],
+            ),
+        ):
+            self.assertEqual(await mpris.desktop(None, True, None), (focus, None))
+
     async def test_media_failure_does_not_hide_the_foreground(self):
         with (
             patch.object(

@@ -44,6 +44,59 @@ class TestSession(unittest.TestCase):
             mpris.describe(":1.2", "Player", {"PlaybackStatus": "Stopped"})
         )
 
+    def test_malformed_metadata_is_not_displayed_or_used_for_control(self):
+        props = properties()
+        props.update(
+            CanPlay="false",
+            Position="3",
+            Metadata={
+                "mpris:trackid": "not a path",
+                "mpris:length": "42",
+                "xesam:title": ["wrong"],
+                "xesam:artist": "not an array",
+            },
+        )
+        session = mpris.describe(":1.2", "Player", props)
+        for field in ("track", "title", "artist", "duration", "position"):
+            self.assertIsNone(session[field])
+        self.assertEqual(session["controls"], ["Pause"])
+        props.update(Metadata=None, CanControl="yes")
+        self.assertEqual(mpris.describe(":1.2", "Player", props)["controls"], [])
+
+    def test_url_display_fields_are_not_published(self):
+        props = properties()
+        props["Metadata"].update(
+            {
+                "xesam:title": "file:///private/sample",
+                "xesam:artist": ["https://example.invalid/private"],
+            }
+        )
+        session = mpris.describe(":1.2", "Player", props)
+        self.assertIsNone(session["title"])
+        self.assertIsNone(session["artist"])
+
+    def test_private_labels_and_out_of_range_times(self):
+        for label in (
+            r"C:\Media\song.flac",
+            "data:image/png;base64,AAAA",
+            "file:/sample",
+            "Now playing /home/example/song.mp3",
+            "data:audio/ogg;base64,AAA",
+            "smb://example.invalid/music",
+        ):
+            with self.subTest(label=label):
+                props = properties()
+                props["Metadata"]["xesam:title"] = label
+                self.assertIsNone(mpris.describe(":1.2", "Player", props)["title"])
+        props = properties()
+        props["Position"] = 50_000_000
+        self.assertIsNone(mpris.describe(":1.2", "Player", props)["position"])
+        props["Metadata"]["mpris:length"] = 720_000
+        props["Position"] = 100_000
+        self.assertEqual(
+            mpris.describe(":1.2", "Player", props)["duration_us"], 720_000
+        )
+
     def test_selection_and_routing(self):
         playing = mpris.describe(":1.1", "Player", properties())
         paused = dict(playing, owner=":1.2", status="paused")
@@ -59,6 +112,30 @@ class TestSession(unittest.TestCase):
 
 
 class TestTransport(unittest.IsolatedAsyncioTestCase):
+    async def test_seek_bounds_use_exact_microseconds(self):
+        props = properties()
+        props["Metadata"]["mpris:length"] = 1_610_000
+        session = mpris.describe(":1.2", "Player", props)
+        request = {"owner": ":1.2", "track": "/test/one", "command": "SetPosition"}
+        with patch.object(mpris, "call", new_callable=AsyncMock) as send:
+            for target in (True, None, float("inf"), float("nan"), 1.610001):
+                with self.subTest(target=target), self.assertRaises(ValueError):
+                    await mpris.send(None, session, request | {"position": target})
+            with self.assertRaises(ValueError):
+                await mpris.send(
+                    None, session | {"duration_us": None}, request | {"position": 1e20}
+                )
+            send.assert_not_awaited()
+            await mpris.send(None, session, request | {"position": 1.61})
+            send.assert_awaited_once_with(
+                None,
+                ":1.2",
+                mpris.PLAYER,
+                "SetPosition",
+                "ox",
+                ["/test/one", 1_610_000],
+            )
+
     async def test_commands(self):
         session = mpris.describe(":1.2", "Player", properties())
         request = {
