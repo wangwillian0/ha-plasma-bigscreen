@@ -5,12 +5,19 @@
 !/README.md
 !/LICENSE
 !/hacs.json
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/validate.yml
 !/docs/
 /docs/*
 !/docs/*.md
 !/host/
 /host/*
 !/host/*.service
+!/host/check_setup.py
+!/host/install.py
 !/host/ha-bigscreen-focus/
 /host/ha-bigscreen-focus/**
 !/host/ha-bigscreen-focus/metadata.json
@@ -22,6 +29,7 @@
 !/custom_components/plasma_bigscreen/
 /custom_components/plasma_bigscreen/*
 !/custom_components/plasma_bigscreen/*.py
+!/custom_components/plasma_bigscreen/LICENSE
 !/custom_components/plasma_bigscreen/manifest.json
 !/custom_components/plasma_bigscreen/translations/
 /custom_components/plasma_bigscreen/translations/*
