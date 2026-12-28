@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import org.kde.kwin as WM
 import org.kde.plasma.workspace.dbus as DBus

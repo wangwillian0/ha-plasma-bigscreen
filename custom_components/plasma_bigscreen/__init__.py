@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Local Plasma Bigscreen TV integration."""
 
 from homeassistant.config_entries import ConfigEntry

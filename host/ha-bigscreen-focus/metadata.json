@@ -3,6 +3,7 @@
   "KPlugin": {
     "Id": "ha-bigscreen-focus",
     "Name": "Plasma Bigscreen foreground app",
+    "License": "GPL-3.0-or-later",
     "Description": "Report one application ID to the Home Assistant Bigscreen receiver on request",
     "EnabledByDefault": false,
     "Version": "0.4.0"
